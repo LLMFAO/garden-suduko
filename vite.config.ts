@@ -13,9 +13,9 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        name: 'Garden Solitaire',
-        short_name: 'Solitaire',
-        description: 'A bright, bubbly nature-themed solitaire game',
+        name: 'Garden Sudoku',
+        short_name: 'Sudoku',
+        description: 'A calm, garden-themed Sudoku game',
         theme_color: '#F0F7EE',
         background_color: '#F0F7EE',
         display: 'standalone',

@@ -1,10 +1,13 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage, StateStorage } from 'zustand/middleware';
 import { Preferences } from '@capacitor/preferences';
-import { Card, PileRef, Move, checkWin, findAutoMove, canMoveToTableauSequence, canMoveToFoundation } from '../engine';
-import { dealGame } from '../engine/deck';
-import { calculateMoveScore } from '../engine/scoring';
-import { autoPlayToFoundation } from '../engine/autoPlay';
+import {
+  type DifficultyLevel,
+  type CellValue,
+  type MoveRecord,
+  generateSudoku,
+  isGridCorrect,
+} from '../engine/sudoku';
 
 const capacitorStorage: StateStorage = {
   getItem: async (name: string): Promise<string | null> => {
@@ -20,327 +23,327 @@ const capacitorStorage: StateStorage = {
 };
 
 interface GameState {
-  stock: Card[];
-  waste: Card[];
-  tableau: Card[][];
-  foundation: Card[][];
-  score: number;
+  puzzle: CellValue[][];
+  solution: CellValue[][];
+  givens: boolean[][];
+  values: CellValue[][];
+  notes: number[][][];
+  selectedCell: { row: number; col: number } | null;
+  difficulty: DifficultyLevel;
+  mistakes: number;
+  hintsUsed: number;
   moves: number;
-  gardenBoosts: number;
   timeElapsed: number;
-  gameStatus: 'idle' | 'playing' | 'won';
-  drawMode: 1 | 3;
-  lastMove: Move | null;
-  history: Move[];
-  selectedCard: { pile: PileRef; cardIndex: number; cards: Card[] } | null;
+  gameStatus: 'idle' | 'playing' | 'paused' | 'won';
+  history: MoveRecord[];
+  notesMode: boolean;
+  checkMode: boolean;
+  gardenBoosts: number;
+  _resultRecorded: boolean;
 
-  // Actions
-  newGame: (drawMode?: 1 | 3) => void;
-  drawFromStock: () => void;
-  moveCard: (from: PileRef, to: PileRef, cardIds?: string[]) => boolean;
-  autoMoveCard: (from: PileRef) => boolean;
-  selectCard: (pile: PileRef, cardIndex: number) => void;
-  clearSelection: () => void;
+  newGame: (difficulty?: DifficultyLevel) => void;
+  restartGame: () => void;
+  selectCell: (row: number, col: number) => void;
+  setCellValue: (value: CellValue) => void;
+  eraseCell: () => void;
+  toggleNote: (value: number) => void;
+  toggleNotesMode: () => void;
+  toggleCheckMode: () => void;
+  useHint: () => void;
   undo: () => void;
-  setDrawMode: (mode: 1 | 3) => void;
+  togglePause: () => void;
   tickTimer: () => void;
-  checkAutoWin: () => void;
+  checkWin: () => void;
   popGardenBoost: () => void;
 }
 
-const initialState = {
-  stock: [],
-  waste: [],
-  tableau: [[], [], [], [], [], [], []],
-  foundation: [[], [], [], []],
-  score: 0,
-  moves: 0,
-  gardenBoosts: 0,
-  timeElapsed: 0,
-  gameStatus: 'idle' as const,
-  drawMode: 3 as const,
-  lastMove: null,
-  history: [],
-  selectedCard: null,
-};
+const EMPTY_NOTES = (): number[][][] =>
+  Array.from({ length: 9 }, () => Array.from({ length: 9 }, () => [] as number[]));
 
-function isValidPileRef(pile: PileRef): boolean {
-  if (pile.type === 'tableau') return pile.index >= 0 && pile.index < 7;
-  if (pile.type === 'foundation') return pile.index >= 0 && pile.index < 4;
-  return pile.index === 0;
+function cloneGrid<T>(grid: T[][]): T[][] {
+  return grid.map((row) => [...row]);
 }
 
-function isSamePile(a: PileRef, b: PileRef): boolean {
-  return a.type === b.type && a.index === b.index;
+function cloneNotes(notes: number[][][]): number[][][] {
+  return notes.map((row) => row.map((cell) => [...cell]));
 }
 
-function idsMatch(cards: Card[], cardIds?: string[]): boolean {
-  if (!cardIds || cardIds.length === 0) return true;
-  return cards.length === cardIds.length && cards.every((card, index) => card.id === cardIds[index]);
+function createPuzzle(difficulty: DifficultyLevel): Pick<
+  GameState,
+  'puzzle' | 'solution' | 'givens' | 'values' | 'notes' | 'difficulty' | 'mistakes' | 'hintsUsed' | 'moves' | 'timeElapsed' | 'gameStatus' | 'history' | 'notesMode' | 'checkMode' | 'gardenBoosts' | '_resultRecorded'
+> {
+  const { puzzle, solution, givens } = generateSudoku(difficulty);
+  return {
+    puzzle: cloneGrid(puzzle),
+    solution: cloneGrid(solution),
+    givens: cloneGrid(givens),
+    values: cloneGrid(puzzle),
+    notes: EMPTY_NOTES(),
+    difficulty,
+    mistakes: 0,
+    hintsUsed: 0,
+    moves: 0,
+    timeElapsed: 0,
+    gameStatus: 'playing',
+    history: [],
+    notesMode: false,
+    checkMode: false,
+    gardenBoosts: 0,
+    _resultRecorded: false,
+  };
 }
 
 export const useGameStore = create<GameState>()(
   persist(
     (set, get) => ({
-  ...initialState,
+      ...createPuzzle(1),
+      selectedCell: null,
 
-  newGame: (drawMode?: 1 | 3) => {
-    const nextDrawMode = drawMode ?? get().drawMode;
-    const { tableau, stock, waste, foundation } = dealGame(nextDrawMode);
-    set({
-      ...initialState,
-      tableau,
-      stock,
-      waste,
-      foundation,
-      gameStatus: 'playing',
-      drawMode: nextDrawMode,
-    });
-  },
+      newGame: (difficulty?: DifficultyLevel) => {
+        const diff = difficulty ?? get().difficulty;
+        set({ ...createPuzzle(diff), selectedCell: null });
+      },
 
-  drawFromStock: () => {
-    const state = get();
-    if (state.gameStatus !== 'playing') return;
+      restartGame: () => {
+        const state = get();
+        set({
+          values: cloneGrid(state.puzzle),
+          notes: EMPTY_NOTES(),
+          selectedCell: null,
+          mistakes: 0,
+          hintsUsed: 0,
+          moves: 0,
+          timeElapsed: 0,
+          gameStatus: 'playing',
+          history: [],
+          notesMode: false,
+          checkMode: false,
+          gardenBoosts: 0,
+          _resultRecorded: false,
+        });
+      },
 
-    if (state.stock.length === 0) {
-      // Recycle waste back to stock
-      if (state.waste.length === 0) return;
-      const newStock = [...state.waste].map(c => ({ ...c, faceUp: false }));
-      set({ stock: newStock, waste: [] });
-      return;
-    }
+      selectCell: (row: number, col: number) => {
+        if (row < 0 || row > 8 || col < 0 || col > 8) return;
+        set({ selectedCell: { row, col } });
+      },
 
-    const count = Math.min(state.drawMode, state.stock.length);
-    const drawn = state.stock.slice(0, count).map(c => ({ ...c, faceUp: true }));
-    const remaining = state.stock.slice(count);
+      setCellValue: (value: CellValue) => {
+        const state = get();
+        if (!state.selectedCell || state.gameStatus !== 'playing') return;
+        const { row, col } = state.selectedCell;
+        if (state.givens[row][col]) return;
 
-    const move: Move = {
-      cards: drawn,
-      from: { type: 'stock', index: 0 },
-      to: { type: 'waste', index: 0 },
-    };
+        const previousValue = state.values[row][col];
+        const previousNotes = [...state.notes[row][col]];
 
-    set({
-      stock: remaining,
-      waste: [...state.waste, ...drawn],
-      lastMove: move,
-      history: [...state.history, move],
-    });
-  },
+        if (previousValue === value) return;
 
-  moveCard: (from: PileRef, to: PileRef, cardIds?: string[]) => {
-    const state = get();
-    if (state.gameStatus !== 'playing') return false;
-    if (!isValidPileRef(from) || !isValidPileRef(to)) return false;
-    if (isSamePile(from, to)) return false;
+        const newValues = cloneGrid(state.values);
+        newValues[row][col] = value;
 
-    let cardsToMove: Card[] = [];
-    let sourcePile: Card[] = [];
+        const newNotes = cloneNotes(state.notes);
+        newNotes[row][col] = [];
 
-    // Extract cards from source
-    if (from.type === 'tableau') {
-      sourcePile = state.tableau[from.index];
-      if (cardIds && cardIds.length > 0) {
-        const startIdx = sourcePile.findIndex(c => c.id === cardIds[0]);
-        if (startIdx === -1) return false;
-        cardsToMove = sourcePile.slice(startIdx);
-      } else {
-        if (sourcePile.length === 0) return false;
-        cardsToMove = [sourcePile[sourcePile.length - 1]];
-      }
-    } else if (from.type === 'waste') {
-      sourcePile = state.waste;
-      if (sourcePile.length === 0) return false;
-      cardsToMove = [sourcePile[sourcePile.length - 1]];
-    } else if (from.type === 'foundation') {
-      sourcePile = state.foundation[from.index];
-      if (sourcePile.length === 0) return false;
-      cardsToMove = [sourcePile[sourcePile.length - 1]];
-    } else {
-      return false;
-    }
+        const move: MoveRecord = {
+          row,
+          col,
+          previousValue,
+          nextValue: value,
+          previousNotes,
+          nextNotes: [],
+        };
 
-    if (!idsMatch(cardsToMove, cardIds)) return false;
+        const newHistory = [...state.history, move];
+        const newMoves = state.moves + 1;
 
-    // Validate destination
-    let valid = false;
-    if (to.type === 'foundation') {
-      if (cardsToMove.length === 1) {
-        valid = canMoveToFoundation(cardsToMove[0], state.foundation[to.index], to.index);
-      }
-    } else if (to.type === 'tableau') {
-      valid = canMoveToTableauSequence(cardsToMove, state.tableau[to.index]);
-    }
-
-    if (!valid) return false;
-
-    // Execute move
-    const newTableau = state.tableau.map(p => [...p]);
-    const newFoundation = state.foundation.map(p => [...p]);
-    const newWaste = [...state.waste];
-    const newStock = [...state.stock];
-
-    // Remove from source
-    if (from.type === 'tableau') {
-      newTableau[from.index] = newTableau[from.index].slice(0, newTableau[from.index].length - cardsToMove.length);
-      // Flip new top card if face-down
-      const pile = newTableau[from.index];
-      if (pile.length > 0 && !pile[pile.length - 1].faceUp) {
-        pile[pile.length - 1] = { ...pile[pile.length - 1], faceUp: true };
-      }
-    } else if (from.type === 'waste') {
-      newWaste.pop();
-    } else if (from.type === 'foundation') {
-      newFoundation[from.index].pop();
-    }
-
-    // Add to destination
-    if (to.type === 'tableau') {
-      newTableau[to.index] = [...newTableau[to.index], ...cardsToMove];
-    } else if (to.type === 'foundation') {
-      newFoundation[to.index] = [...newFoundation[to.index], ...cardsToMove];
-    }
-
-    const move: Move = {
-      cards: cardsToMove,
-      from,
-      to,
-    };
-
-    const scoreDelta = calculateMoveScore(move);
-    const newScore = state.score + scoreDelta;
-    const newMoves = state.moves + 1;
-
-    const won = checkWin(newFoundation);
-
-    set({
-      tableau: newTableau,
-      foundation: newFoundation,
-      waste: newWaste,
-      stock: newStock,
-      score: newScore,
-      moves: newMoves,
-      lastMove: move,
-      history: [...state.history, move],
-      gameStatus: won ? 'won' : 'playing',
-    });
-
-    return true;
-  },
-
-  autoMoveCard: (from: PileRef) => {
-    const state = get();
-    if (state.gameStatus !== 'playing') return false;
-
-    let card: Card | undefined;
-    if (from.type === 'waste' && state.waste.length > 0) {
-      card = state.waste[state.waste.length - 1];
-    } else if (from.type === 'tableau' && state.tableau[from.index].length > 0) {
-      const pile = state.tableau[from.index];
-      card = pile[pile.length - 1];
-      if (!card.faceUp) return false;
-    }
-
-    if (!card) return false;
-
-    const dest = findAutoMove(card, state.tableau, state.foundation);
-    if (!dest) return false;
-
-    return state.moveCard(from, dest);
-  },
-
-  undo: () => {
-    // Simple undo: not implemented for v1 to keep complexity down
-    // Could be added later by tracking inverse moves
-  },
-
-  setDrawMode: (mode: 1 | 3) => set({ drawMode: mode }),
-
-  selectCard: (pile, cardIndex) => {
-    const state = get();
-    if (!isValidPileRef(pile)) {
-      set({ selectedCard: null });
-      return;
-    }
-
-    let cards: Card[] = [];
-    if (pile.type === 'tableau') {
-      if (cardIndex < 0 || cardIndex >= state.tableau[pile.index].length) {
-        set({ selectedCard: null });
-        return;
-      }
-      cards = state.tableau[pile.index].slice(cardIndex);
-    } else if (pile.type === 'waste' && state.waste.length > 0) {
-      cards = [state.waste[state.waste.length - 1]];
-    } else if (pile.type === 'foundation' && state.foundation[pile.index].length > 0) {
-      cards = [state.foundation[pile.index][state.foundation[pile.index].length - 1]];
-    }
-    if (cards.length === 0 || !cards[0].faceUp) {
-      set({ selectedCard: null });
-      return;
-    }
-    set({ selectedCard: { pile, cardIndex, cards } });
-  },
-
-  clearSelection: () => set({ selectedCard: null }),
-
-  tickTimer: () => {
-    const state = get();
-    if (state.gameStatus === 'playing') {
-      set({ timeElapsed: state.timeElapsed + 1 });
-    }
-  },
-
-  popGardenBoost: () => {
-    const state = get();
-    if (state.gameStatus === 'playing') {
-      set({ gardenBoosts: state.gardenBoosts + 1 });
-    }
-  },
-
-  checkAutoWin: () => {
-    const state = get();
-    if (state.gameStatus !== 'playing') return;
-    if (state.stock.length > 0 || state.waste.length > 0) return;
-    if (state.tableau.some(pile => pile.some(card => !card.faceUp))) return;
-
-    const pileSizes = state.foundation.map(f => f.length);
-    if (pileSizes.some(s => s === 0)) return; // Need all foundations started
-
-    // Auto-move valid cards to foundation
-    let moved = true;
-    while (moved) {
-      moved = false;
-      const current = get();
-      const auto = autoPlayToFoundation(current.tableau, current.waste, current.foundation);
-      if (auto) {
-        if (auto.from === 'waste') {
-          moved = get().moveCard({ type: 'waste', index: 0 }, { type: 'foundation', index: auto.toFoundation });
-        } else {
-          moved = get().moveCard(
-            { type: 'tableau', index: auto.from.tableauIndex },
-            { type: 'foundation', index: auto.toFoundation }
-          );
+        let newMistakes = state.mistakes;
+        if (value !== 0 && value !== state.solution[row][col]) {
+          newMistakes += 1;
         }
-      }
-    }
-  },
-  }),
-  {
-    name: 'solitaire-game',
-    storage: createJSONStorage(() => capacitorStorage),
-    partialize: (state) => ({
-      stock: state.stock,
-      waste: state.waste,
-      tableau: state.tableau,
-      foundation: state.foundation,
-      score: state.score,
-      moves: state.moves,
-      gardenBoosts: state.gardenBoosts,
-      timeElapsed: state.timeElapsed,
-      gameStatus: state.gameStatus,
-      drawMode: state.drawMode,
-      history: state.history,
+
+        set({
+          values: newValues,
+          notes: newNotes,
+          history: newHistory,
+          moves: newMoves,
+          mistakes: newMistakes,
+        });
+
+        setTimeout(() => {
+          get().checkWin();
+        }, 0);
+      },
+
+      eraseCell: () => {
+        const state = get();
+        if (!state.selectedCell || state.gameStatus !== 'playing') return;
+        const { row, col } = state.selectedCell;
+        if (state.givens[row][col]) return;
+        if (state.values[row][col] === 0 && state.notes[row][col].length === 0) return;
+
+        const previousValue = state.values[row][col];
+        const previousNotes = [...state.notes[row][col]];
+
+        const newValues = cloneGrid(state.values);
+        newValues[row][col] = 0;
+
+        const newNotes = cloneNotes(state.notes);
+        newNotes[row][col] = [];
+
+        const move: MoveRecord = {
+          row,
+          col,
+          previousValue,
+          nextValue: 0,
+          previousNotes,
+          nextNotes: [],
+        };
+
+        set({
+          values: newValues,
+          notes: newNotes,
+          history: [...state.history, move],
+        });
+      },
+
+      toggleNote: (value: number) => {
+        const state = get();
+        if (!state.selectedCell || state.gameStatus !== 'playing') return;
+        const { row, col } = state.selectedCell;
+        if (state.givens[row][col]) return;
+        if (state.values[row][col] !== 0) return;
+
+        const previousValue = state.values[row][col];
+        const previousNotes = [...state.notes[row][col]];
+
+        const newNotes = cloneNotes(state.notes);
+        const cellNotes = newNotes[row][col];
+        const idx = cellNotes.indexOf(value);
+        if (idx >= 0) {
+          cellNotes.splice(idx, 1);
+        } else {
+          cellNotes.push(value);
+          cellNotes.sort((a, b) => a - b);
+        }
+
+        const move: MoveRecord = {
+          row,
+          col,
+          previousValue,
+          nextValue: 0,
+          previousNotes,
+          nextNotes: [...cellNotes],
+        };
+
+        set({
+          notes: newNotes,
+          history: [...state.history, move],
+        });
+      },
+
+      toggleNotesMode: () => {
+        set((s) => ({ notesMode: !s.notesMode }));
+      },
+
+      toggleCheckMode: () => {
+        set((s) => ({ checkMode: !s.checkMode }));
+      },
+
+      useHint: () => {
+        const state = get();
+        if (state.gameStatus !== 'playing') return;
+        let filled = false;
+        const newValues = cloneGrid(state.values);
+        for (let r = 0; r < 9; r++) {
+          for (let c = 0; c < 9; c++) {
+            if (newValues[r][c] === 0 || newValues[r][c] !== state.solution[r][c]) {
+              newValues[r][c] = state.solution[r][c];
+              filled = true;
+              break;
+            }
+          }
+          if (filled) break;
+        }
+        if (!filled) return;
+        set({
+          values: newValues,
+          hintsUsed: state.hintsUsed + 1,
+          moves: state.moves + 1,
+        });
+        setTimeout(() => get().checkWin(), 0);
+      },
+
+      undo: () => {
+        const state = get();
+        if (state.history.length === 0) return;
+        const last = state.history[state.history.length - 1];
+        const newValues = cloneGrid(state.values);
+        const newNotes = cloneNotes(state.notes);
+        newValues[last.row][last.col] = last.previousValue;
+        newNotes[last.row][last.col] = [...last.previousNotes];
+        set({
+          values: newValues,
+          notes: newNotes,
+          history: state.history.slice(0, -1),
+        });
+      },
+
+      togglePause: () => {
+        const state = get();
+        if (state.gameStatus === 'playing') {
+          set({ gameStatus: 'paused' });
+        } else if (state.gameStatus === 'paused') {
+          set({ gameStatus: 'playing' });
+        }
+      },
+
+      tickTimer: () => {
+        const state = get();
+        if (state.gameStatus === 'playing') {
+          set({ timeElapsed: state.timeElapsed + 1 });
+        }
+      },
+
+      checkWin: () => {
+        const state = get();
+        if (state.gameStatus !== 'playing') return;
+        if (isGridCorrect(state.values, state.solution)) {
+          set({ gameStatus: 'won' });
+        }
+      },
+
+      popGardenBoost: () => {
+        const state = get();
+        if (state.gameStatus === 'playing') {
+          set({ gardenBoosts: state.gardenBoosts + 1 });
+        }
+      },
     }),
-  }
-));
+    {
+      name: 'garden-sudoku-game',
+      storage: createJSONStorage(() => capacitorStorage),
+      partialize: (state) => ({
+        puzzle: state.puzzle,
+        solution: state.solution,
+        givens: state.givens,
+        values: state.values,
+        notes: state.notes,
+        selectedCell: state.selectedCell,
+        difficulty: state.difficulty,
+        mistakes: state.mistakes,
+        hintsUsed: state.hintsUsed,
+        moves: state.moves,
+        timeElapsed: state.timeElapsed,
+        gameStatus: state.gameStatus,
+        history: state.history,
+        notesMode: state.notesMode,
+        checkMode: state.checkMode,
+        gardenBoosts: state.gardenBoosts,
+        _resultRecorded: state._resultRecorded,
+      }),
+    }
+  )
+);
+
+export type { GameState };

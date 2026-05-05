@@ -129,9 +129,9 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
               justifyContent: 'center',
             }}
           >
-            <span>🌻</span>
-            <span>Garden Solitaire</span>
-            <span>🌻</span>
+            <span>🔢</span>
+            <span>Garden Sudoku</span>
+            <span>🔢</span>
           </div>
         </motion.div>
 
@@ -148,7 +148,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
           animate={{ opacity: 0.8 }}
           transition={{ delay: 0.9, duration: 0.5 }}
         >
-          Grow your garden one card at a time
+          Grow your garden one number at a time
         </motion.p>
       </motion.div>
 
@@ -201,7 +201,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
           animate={{ opacity: [0.5, 1, 0.5] }}
           transition={{ duration: 1.5, repeat: Infinity }}
         >
-          Planting seeds...
+          Planting numbers...
         </motion.p>
       </motion.div>
 

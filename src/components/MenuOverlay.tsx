@@ -10,17 +10,23 @@ interface MenuOverlayProps {
 
 export const MenuOverlay: React.FC<MenuOverlayProps> = ({ isOpen, onClose }) => {
   const newGame = useGameStore((s) => s.newGame);
-  const drawMode = useGameStore((s) => s.drawMode);
-  const [selectedDrawMode, setSelectedDrawMode] = React.useState<1 | 3>(drawMode);
+  const restartGame = useGameStore((s) => s.restartGame);
+  const difficulty = useGameStore((s) => s.difficulty);
+  const [selectedDifficulty, setSelectedDifficulty] = React.useState<1 | 2 | 3>(difficulty);
 
   React.useEffect(() => {
-    if (isOpen) setSelectedDrawMode(drawMode);
-  }, [drawMode, isOpen]);
+    if (isOpen) setSelectedDifficulty(difficulty);
+  }, [difficulty, isOpen]);
 
-  const { autoMoveToFoundation, toggleAutoMove, stats, resetStats, hapticsEnabled, toggleHaptics } = useSettingsStore();
+  const { hapticsEnabled, toggleHaptics, stats, resetStats } = useSettingsStore();
 
   const handleNewGame = () => {
-    newGame(selectedDrawMode);
+    newGame(selectedDifficulty);
+    onClose();
+  };
+
+  const handleRestart = () => {
+    restartGame();
     onClose();
   };
 
@@ -82,118 +88,142 @@ export const MenuOverlay: React.FC<MenuOverlayProps> = ({ isOpen, onClose }) => 
               }}
             >
               <div style={{ textAlign: 'center', marginBottom: 4 }}>
-              <div style={{ fontSize: 48, marginBottom: 4 }}>🌻</div>
-              <h2 style={{ margin: 0, fontSize: 24, color: 'var(--text-primary)' }}>
-                Garden Solitaire
-              </h2>
-              <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-secondary)', opacity: 0.7 }}>
-                Flower Garden & Zen Garden
-              </p>
-            </div>
-
-            <motion.button
-              onTap={handleNewGame}
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              style={{
-                width: '100%',
-                padding: 14,
-                borderRadius: 18,
-                border: 'none',
-                background: 'linear-gradient(135deg, #66BB6A 0%, #43A047 100%)',
-                color: 'white',
-                fontSize: 16,
-                fontWeight: 800,
-                cursor: 'pointer',
-                fontFamily: 'inherit',
-                boxShadow: '0 4px 16px rgba(67, 160, 71, 0.4)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-              }}
-            >
-              <span>🌱</span>
-              <span>New Garden</span>
-            </motion.button>
-
-            {/* Draw Mode Toggle */}
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '12px 16px',
-                background: 'rgba(129, 199, 132, 0.15)',
-                borderRadius: 14,
-              }}
-            >
-              <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>🌿 New Game Draw</span>
-              <div style={{ display: 'flex', gap: 4 }}>
-                {[1, 3].map((n) => (
-                  <motion.button
-                    key={n}
-                    onTap={() => setSelectedDrawMode(n as 1 | 3)}
-                    whileTap={{ scale: 0.9 }}
-                    style={{
-                      padding: '6px 14px',
-                      borderRadius: 10,
-                      border: 'none',
-                      background: selectedDrawMode === n ? '#43A047' : 'white',
-                      color: selectedDrawMode === n ? 'white' : 'var(--text-primary)',
-                      fontWeight: 800,
-                      fontSize: 14,
-                      cursor: 'pointer',
-                      fontFamily: 'inherit',
-                      boxShadow: selectedDrawMode === n ? '0 2px 8px rgba(67, 160, 71, 0.3)' : 'none',
-                    }}
-                  >
-                    {n}
-                  </motion.button>
-                ))}
+                <div style={{ fontSize: 48, marginBottom: 4 }}>🌻</div>
+                <h2 style={{ margin: 0, fontSize: 24, color: 'var(--text-primary)' }}>
+                  Garden Sudoku
+                </h2>
+                <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-secondary)', opacity: 0.7 }}>
+                  Flower Garden
+                </p>
               </div>
-            </div>
 
-            {/* Toggles */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {<ToggleRow label="🌸 Auto-Move" value={autoMoveToFoundation} onToggle={toggleAutoMove} />}
-              {<ToggleRow label="🌺 Haptics" value={hapticsEnabled} onToggle={toggleHaptics} />}
-            </div>
+              <motion.button
+                onTap={handleNewGame}
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.97 }}
+                style={{
+                  width: '100%',
+                  padding: 14,
+                  borderRadius: 18,
+                  border: 'none',
+                  background: 'linear-gradient(135deg, #66BB6A 0%, #43A047 100%)',
+                  color: 'white',
+                  fontSize: 16,
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                  boxShadow: '0 4px 16px rgba(67, 160, 71, 0.4)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                }}
+              >
+                <span>🌱</span>
+                <span>New Puzzle</span>
+              </motion.button>
 
-            {/* Stats */}
-            <div
-              style={{
-                background: 'rgba(129, 199, 132, 0.15)',
-                borderRadius: 14,
-                padding: 16,
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: 12,
-              }}
-            >
-              <Stat label="🌳 Played" value={stats.gamesPlayed} />
-              <Stat label="🌹 Won" value={stats.gamesWon} />
-              <Stat label="⏱️ Best Time" value={stats.bestTime ? `${Math.floor(stats.bestTime / 60)}:${(stats.bestTime % 60).toString().padStart(2, '0')}` : '--:--'} />
-              <Stat label="⭐ Best Score" value={stats.bestScore ?? '--'} />
-            </div>
+              <motion.button
+                onTap={handleRestart}
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.97 }}
+                style={{
+                  width: '100%',
+                  padding: 14,
+                  borderRadius: 18,
+                  border: '2px solid rgba(129, 199, 132, 0.4)',
+                  background: 'white',
+                  color: 'var(--text-primary)',
+                  fontSize: 16,
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                }}
+              >
+                <span>🔄</span>
+                <span>Restart Puzzle</span>
+              </motion.button>
 
-            <motion.button
-              onTap={resetStats}
-              whileTap={{ scale: 0.95 }}
-              style={{
-                padding: 10,
-                borderRadius: 12,
-                border: 'none',
-                background: 'transparent',
-                color: '#7C4DFF',
-                fontSize: 12,
-                fontWeight: 700,
-                cursor: 'pointer',
-                fontFamily: 'inherit',
-              }}
-            >
-              Reset Garden Stats
-            </motion.button>
+              {/* Difficulty selector */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: '12px 16px',
+                  background: 'rgba(129, 199, 132, 0.15)',
+                  borderRadius: 14,
+                }}
+              >
+                <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>🌿 Difficulty</span>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  {[1, 2, 3].map((n) => (
+                    <motion.button
+                      key={n}
+                      onTap={() => setSelectedDifficulty(n as 1 | 2 | 3)}
+                      whileTap={{ scale: 0.9 }}
+                      style={{
+                        padding: '6px 14px',
+                        borderRadius: 10,
+                        border: 'none',
+                        background: selectedDifficulty === n ? '#43A047' : 'white',
+                        color: selectedDifficulty === n ? 'white' : 'var(--text-primary)',
+                        fontWeight: 800,
+                        fontSize: 14,
+                        cursor: 'pointer',
+                        fontFamily: 'inherit',
+                        boxShadow: selectedDifficulty === n ? '0 2px 8px rgba(67, 160, 71, 0.3)' : 'none',
+                      }}
+                    >
+                      {n === 1 ? 'Easy' : n === 2 ? 'Medium' : 'Hard'}
+                    </motion.button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Toggles */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <ToggleRow label="🌺 Haptics" value={hapticsEnabled} onToggle={toggleHaptics} />
+              </div>
+
+              {/* Stats */}
+              <div
+                style={{
+                  background: 'rgba(129, 199, 132, 0.15)',
+                  borderRadius: 14,
+                  padding: 16,
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: 12,
+                }}
+              >
+                <Stat label="🌳 Played" value={stats.gamesPlayed} />
+                <Stat label="🌹 Solved" value={stats.gamesWon} />
+                <Stat label="⏱️ Best Time" value={stats.bestTimeByDifficulty[difficulty] ? `${Math.floor(stats.bestTimeByDifficulty[difficulty]! / 60)}:${(stats.bestTimeByDifficulty[difficulty]! % 60).toString().padStart(2, '0')}` : '--:--'} />
+                <Stat label="🔥 Best Streak" value={stats.bestStreak} />
+              </div>
+
+              <motion.button
+                onTap={resetStats}
+                whileTap={{ scale: 0.95 }}
+                style={{
+                  padding: 10,
+                  borderRadius: 12,
+                  border: 'none',
+                  background: 'transparent',
+                  color: '#7C4DFF',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                }}
+              >
+                Reset Garden Stats
+              </motion.button>
             </motion.div>
           </div>
         </>
